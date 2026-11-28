@@ -150,6 +150,10 @@ export class PageCanvas {
     this.turnAt = 0; this.turnSum = 0.0; this.turnedAt = 0; this.turnDone = false;
     this.want = [0.0, 0.0];
     this.board = false;            // showing a whiteboard: one page, no edges, free scrolling
+    /** @type {any} */
+    this._boardJob = null;         // a whiteboard window being drawn a little per frame (see _startBoardJob)
+    /** @type {any} */
+    this._spare = null;            // a whiteboard raster kept for the next window (see _spareCanvas)
     this.bo = [0.0, 0.0];          // its scroll position in pixels; any value, either sign
     this.bat = 0;                  // which of the document's boards is shown
     /** @type {Map<number, number[]>} */ this.touches = new Map();
@@ -198,6 +202,9 @@ export class PageCanvas {
     doc.listeners.add(this._onDocEvent);
     for (const e of this.cache.values()) release(e.canvas);
     this.cache.clear(); this.pending.clear(); this.bgs.clear();
+    this._dropBoardJob();
+    if (this._spare) release(this._spare);
+    this._spare = null;
     this.op = this.sel = this.hidden = null;
     this.bat = 0;
     this.laserTrails = []; this.laserDot = null;
@@ -782,10 +789,127 @@ export class PageCanvas {
   _ensure(page, i) {
     const full = this._fullSize(page);
     const entry = this.cache.get(page);
-    if (entry && entry.full[0] === full[0] && entry.full[1] === full[1] && this._covers([entry.ox, entry.oy, entry.pw, entry.ph], page, i, full)) return entry;
+    const fits = (/** @type {{full: number[], ox: number, oy: number, pw: number, ph: number}} */ e) =>
+      e.full[0] === full[0] && e.full[1] === full[1] && this._covers([e.ox, e.oy, e.pw, e.ph], page, i, full);
+    if (entry && fits(entry)) {
+      if (this._boardJob?.page === page) this._dropBoardJob();   // back where the old picture covers
+      return entry;
+    }
+    if (this.board && !page.pdf) {
+      // A whiteboard's new window is drawn a few milliseconds per frame (the old picture,
+      // stretched or shifted, shows meanwhile): drawing all of it at once held up the fingers.
+      const job = this._boardJob;
+      if (!job || job.page !== page || !fits(job.entry)) this._startBoardJob(page, full, this._window(page, i, full), entry);
+      this._workBoardJob();
+      return this.cache.get(page) ?? entry;
+    }
     if (!page.pdf || !this.bgSource) return this._build(page, full, this._window(page, i, full), null);
     this.bgSource.request(this, page, i, full, 0);
     return this.cache.get(page) ?? entry;   // stale or missing until the renderer delivers
+  }
+
+  _dropBoardJob() {
+    const job = this._boardJob;
+    if (job) this._spareCanvas(job.entry.canvas);
+    /** @type {any} */
+    this._boardJob = null;
+  }
+
+  /** Keep a whiteboard raster no longer shown for the next one of its size: making a canvas of
+   * millions of pixels costs more than drawing into one. @param {any} canvas */
+  _spareCanvas(canvas) {
+    if (this._spare && this._spare !== canvas) release(this._spare);
+    this._spare = canvas;
+  }
+
+  /**
+   * Begin drawing a whiteboard's raster for a new window. What the old one shows at the same
+   * scale is copied over; only the parts it did not show are drawn, item by item, by
+   * _workBoardJob. Each part is in raster pixels and page points, with the items reaching into it.
+   * @param {any} page @param {[number, number]} full @param {number[]} win @param {Entry|undefined} old
+   */
+  _startBoardJob(page, full, win, old) {
+    this._dropBoardJob();
+    const spare = this._spare;
+    this._spare = null;
+    const canvas = spare && spare.width === win[2] && spare.height === win[3] ? spare : createCanvas(win[2], win[3]);
+    if (spare && canvas !== spare) release(spare);
+    /** @type {Entry} */
+    const entry = { canvas, full, ox: win[0], oy: win[1], pw: win[2], ph: win[3], sx: full[0] / page.w, sy: full[1] / page.h, bg: null };
+    const [a0, b0, a1, b1] = [win[0], win[1], win[0] + win[2], win[1] + win[3]];
+    /** @type {number[][]} */
+    let todo = [[a0, b0, a1, b1]];
+    /** @type {number[][]} */
+    const done = [];
+    if (old && old.full[0] === full[0] && old.full[1] === full[1]) {
+      const i0 = Math.max(a0, old.ox), j0 = Math.max(b0, old.oy), i1 = Math.min(a1, old.ox + old.pw), j1 = Math.min(b1, old.oy + old.ph);
+      if (i0 < i1 && j0 < j1) {
+        const ctx = context2d(canvas);
+        ctx.clearRect(i0 - a0, j0 - b0, i1 - i0, j1 - j0);   // a reused canvas still has its last picture
+        ctx.drawImage(old.canvas, old.ox - win[0], old.oy - win[1]);
+        done.push([i0, j0, i1, j1]);
+        todo = [[a0, b0, a1, j0], [a0, j1, a1, b1], [a0, j0, i0, j1], [i1, j0, a1, j1]].filter(r => r[2] > r[0] && r[3] > r[1]);
+      }
+    }
+    // The paper and the list of items of each part are left to the frames that draw it.
+    const part = (/** @type {number[]} */ r, /** @type {boolean} */ finished) =>
+      ({ px: r, box: [r[0] / entry.sx, r[1] / entry.sy, r[2] / entry.sx, r[3] / entry.sy], items: finished ? [] : null, at: 0, finished });
+    this._boardJob = { page, entry, parts: [...done.map(r => part(r, true)), ...todo.map(r => part(r, false))], fresh: true };
+  }
+
+  /**
+   * Draw the next items of one part of a board job, until `until` (performance.now()).
+   * @param {Entry} entry @param {any} page @param {any} part @param {boolean} paper whether to lay the paper first
+   * @param {number} until
+   */
+  _boardPart(entry, page, part, paper, until) {
+    const ctx = context2d(entry.canvas);
+    const [x0, y0, x1, y1] = part.px.map((/** @type {number} */ v, /** @type {number} */ k) => v - (k % 2 ? entry.oy : entry.ox));
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.beginPath();
+    ctx.rect(x0, y0, x1 - x0, y1 - y0);
+    ctx.clip();
+    const env = { ox: entry.ox / entry.sx, oy: entry.oy / entry.sy, perPixel: 1 / entry.sx, onDark: inkOn(page), printing: false };
+    ctx.setTransform(entry.sx, 0, 0, entry.sy, 0, 0);
+    if (paper) {
+      ctx.clearRect(part.box[0] - env.ox, part.box[1] - env.oy, part.box[2] - part.box[0], part.box[3] - part.box[1]);
+      drawPaper(ctx, env, page, part.box);
+    } else {
+      while (part.at < part.items.length) {
+        drawItem(ctx, env, part.items[part.at++]);
+        if ((part.at & 7) === 0 && performance.now() > until) break;
+      }
+    }
+    ctx.restore();
+  }
+
+  /** Go on with the board job for a few milliseconds; put its raster in place once it is done.
+   * The frame that began it (copying what the old raster had) does no more. */
+  _workBoardJob() {
+    const job = this._boardJob;
+    if (!job) return;
+    if (job.fresh) { job.fresh = false; this.queueDraw(); return; }
+    const until = performance.now() + 6;
+    const hidden = this.hidden;
+    for (const part of job.parts) {
+      if (part.finished) continue;
+      if (!part.items) {
+        part.items = job.page.items.filter((/** @type {any} */ it) => intersects(it.bbox, part.box) && !(hidden && hidden.has(it)));
+        this._boardPart(job.entry, job.page, part, true, until);
+      }
+      if (performance.now() > until) break;
+      this._boardPart(job.entry, job.page, part, false, until);
+      if (part.at < part.items.length) break;
+      part.finished = true;
+    }
+    if (job.parts.every((/** @type {any} */ p) => p.finished)) {
+      const old = this.cache.get(job.page);
+      this.cache.set(job.page, job.entry);
+      if (old && old !== job.entry) this._spareCanvas(old.canvas);
+      this._boardJob = null;
+    }
+    this.queueDraw();
   }
 
   /** @param {any} page @param {[number, number]} full @param {number[]} win @param {any} bg @returns {Entry} */
@@ -842,6 +966,21 @@ export class PageCanvas {
 
   /** @param {string} kind @param {...any} args */
   _docEvent(kind, ...args) {
+    const job = this._boardJob;
+    if (job && (kind === 'pages' || (kind === 'dirty' && args[0] === job.page))) this._dropBoardJob();
+    if (job && kind === 'added' && args[0] === job.page) {
+      // Strokes written while a board's window is being drawn: drawn last where that part is
+      // still to come, now where it is done.
+      for (const part of job.parts) {
+        const mine = args[1].filter((/** @type {any} */ it) => intersects(it.bbox, part.box));
+        if (!mine.length) continue;
+        if (part.finished) {
+          this._boardPart(job.entry, job.page, { ...part, items: mine, at: 0 }, false, Infinity);
+        } else if (part.items) {
+          part.items.push(...mine);
+        }   // a part not begun yet will find them on the page
+      }
+    }
     if (kind === 'added') {
       const [page, items] = args;
       const entry = this.cache.get(page);

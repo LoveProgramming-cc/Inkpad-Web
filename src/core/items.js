@@ -113,7 +113,35 @@ export class Stroke {
     this.bbox = [0, 0, 0, 0];
     /** @type {string|undefined} */
     this.id = undefined;
+    /** What this stroke was last written as, and what it was like then (see savedJson). @type {any} */
+    this._saved = null;
     if (this.pts.length) this.updateBbox();
+  }
+
+  /** What is saved of this stroke, in a form that tells whether any of it has changed. */
+  _savedKey() {
+    return `${this.tool}|${this.open}|${this.color.join()}|${this.width}|${this.sens}|${this.dash}|${this.pts.length}|${this.bbox.join()}|${this.id}`;
+  }
+
+  /**
+   * The stroke as written into its page's file, id included. A big whiteboard has thousands of
+   * strokes, and packing every one again at every autosave held up the pen: a stroke is written
+   * again only once something that is saved of it has changed.
+   * @param {SaveCtx} ctx @returns {string}
+   */
+  savedJson(ctx) {
+    const s = this._saved, key = this._savedKey();
+    if (s && s.pts === this.pts && s.key === key) return s.json;
+    const d = this.toData(ctx);
+    d.id = itemId(this);
+    const json = JSON.stringify(d);
+    this._saved = { pts: this.pts, key: this._savedKey(), json };
+    return json;
+  }
+
+  /** Keep what the file says of this stroke as its saved form (it was just read from there). @param {any} d */
+  keepSaved(d) {
+    if (d.id === this.id) this._saved = { pts: this.pts, key: this._savedKey(), json: JSON.stringify(d) };
   }
 
   wAt(p) {

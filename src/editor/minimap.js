@@ -2,8 +2,8 @@
 // The whiteboard navigator: a small map of where the board is written on, with the part on
 // screen marked, the zoom level, and a button that brings all of it into view (B:minimap.py).
 import { h, icon } from '../ui/ui.js';
-import { densify, union } from '../core/geom.js';
-import { pageBox } from '../core/page.js';
+import { union } from '../core/geom.js';
+import { BoardOverview, cellX, cellY } from '../core/overview.js';
 import { tr } from '../core/i18n.js';
 
 const MAP_W = 216, MAP_H = 150;
@@ -12,9 +12,8 @@ export class Minimap {
   /** @param {import('./canvas.js').PageCanvas} canvas */
   constructor(canvas) {
     this.canvas = canvas;
-    this.cells = new Set();   // occupied grid cells of the board's content, "cx,cy"
-    this.cell = 1.0;          // their size in page points
-    /** @type {number[]|null} */ this.box = null;   // the page area the cells cover
+    this.overview = new BoardOverview();   // which parts of the board are written on
+    /** @type {string|null} */ this.ink = null;   // the panel's text colour, looked up once per render
     /** @type {number[]|null} */ this.fit = null;   // [region x0, region y0, scale, offset x, offset y] of the last frame
     this.timer = 0;
     this.map = /** @type {HTMLCanvasElement} */ (h('canvas', { width: MAP_W * 2, height: MAP_H * 2 }));
@@ -39,14 +38,17 @@ export class Minimap {
     this.draw();
   }
 
-  /** The board was drawn on: update the picture shortly, not on every stroke point. */
-  contentChanged() {
+  /** The board was drawn on: update the picture shortly, not on every stroke point.
+   * @param {string} kind @param {...any} args the document's event */
+  contentChanged(kind, ...args) {
+    this.overview.changed(kind, ...args);
     if (!this.el.hidden && !this.timer) this.timer = window.setTimeout(() => { this.timer = 0; this.render(); }, 350);
   }
 
   /** @param {boolean} board */
   showFor(board) {
     this.el.hidden = !board;
+    this.overview = new BoardOverview();
     if (board) { this.render(); this.refresh(); }
   }
 
@@ -56,24 +58,8 @@ export class Minimap {
   render() {
     const cv = this.canvas;
     if (!cv.doc) return;
-    const page = cv.doc.pages[cv.currentPageIndex()];
-    const box = pageBox(page);
-    this.box = box;
-    const [x0, y0, x1, y1] = box;
-    const cell = Math.max((x1 - x0) / 64, (y1 - y0) / 44, 1e-6);
-    const cells = new Set();
-    for (const it of page.items) {
-      if (it.kind === 'i' || it.kind === 't') {
-        const [bx0, by0, bx1, by1] = it.bbox;
-        for (let cx = Math.trunc((bx0 - x0) / cell); cx <= Math.trunc((bx1 - x0) / cell); cx++) {
-          for (let cy = Math.trunc((by0 - y0) / cell); cy <= Math.trunc((by1 - y0) / cell); cy++) cells.add(cx + ',' + cy);
-        }
-      } else {
-        const line = it.polyline();
-        if (line && line.length) for (const p of line.length > 1 ? densify(line, cell * 0.45) : line) cells.add(Math.trunc((p[0] - x0) / cell) + ',' + Math.trunc((p[1] - y0) / cell));
-      }
-    }
-    this.cell = cell; this.cells = cells;
+    this.overview.refresh(cv.doc.pages[cv.currentPageIndex()]);
+    this.ink = getComputedStyle(this.el).color;
     this.draw();
   }
 
@@ -85,22 +71,20 @@ export class Minimap {
     const view = cv.viewBox();
     if (!view) return;
     // The map covers the content and wherever the view currently is.
-    let [rx0, ry0, rx1, ry1] = this.box ? /** @type {number[]} */ (union(/** @type {any} */ (this.box), /** @type {any} */ (view))) : view;
+    const { box, cell, cells } = this.overview;
+    let [rx0, ry0, rx1, ry1] = box ? /** @type {number[]} */ (union(/** @type {any} */ (box), /** @type {any} */ (view))) : view;
     const pad = 0.04 * Math.max(rx1 - rx0, ry1 - ry0);
     rx0 -= pad; ry0 -= pad; rx1 += pad; ry1 += pad;
     const s = Math.min(MAP_W / (rx1 - rx0), MAP_H / (ry1 - ry0));
     const ox = (MAP_W - (rx1 - rx0) * s) / 2, oy = (MAP_H - (ry1 - ry0) * s) / 2;
     this.fit = [rx0, ry0, s, ox, oy];
-    if (this.cells.size && this.box) {
+    if (cells.size && box) {
       // In the panel's own text colour, so the blocks show in light and dark themes alike.
-      ctx.fillStyle = getComputedStyle(this.el).color;
+      ctx.fillStyle = this.ink ?? getComputedStyle(this.el).color;
       ctx.globalAlpha = 0.55;
-      const [bx, by] = this.box;
-      const side = Math.max(this.cell * s + 0.6, 2.0);   // a little overlap, so neighbours read as one block
-      for (const key of this.cells) {
-        const [cx, cy] = key.split(',').map(Number);
-        ctx.fillRect(ox + (bx + cx * this.cell - rx0) * s, oy + (by + cy * this.cell - ry0) * s, side, side);
-      }
+      const [bx, by] = this.overview.origin;
+      const side = Math.max(cell * s + 0.6, 2.0);   // a little overlap, so neighbours read as one block
+      for (const key of cells) ctx.fillRect(ox + (bx + cellX(key) * cell - rx0) * s, oy + (by + cellY(key) * cell - ry0) * s, side, side);
       ctx.globalAlpha = 1;
     }
     const x = ox + (view[0] - rx0) * s, y = oy + (view[1] - ry0) * s, w = (view[2] - view[0]) * s, hh = (view[3] - view[1]) * s;

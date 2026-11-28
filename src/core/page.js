@@ -83,6 +83,19 @@ export function pageBox(page) {
   /** @type {number[]|null} */
   let box = null;
   for (const it of page.items) box = union(/** @type {any} */ (box), it.bbox);
+  return boardBox(page, box);
+}
+
+/** How many items make a whiteboard large: big enough for drawing all of it, or packing all of
+ * it, to be felt. */
+export const LARGE_BOARD = 512;
+
+/** @param {any} page */
+export function isLargeBoard(page) { return page.board && !page.pdf && page.items.length >= LARGE_BOARD; }
+
+/** A whiteboard's content, given the box its items fill (null: none), padded to a sensible size and shape.
+ * @param {any} page @param {number[]|null} box @returns {number[]} */
+export function boardBox(page, box) {
   if (box === null) return [page.w / 2 - 400, page.h / 2 - 300, page.w / 2 + 400, page.h / 2 + 300];
   // Pad, and keep a sensible minimum size and shape.
   const cx = (box[0] + box[2]) / 2, cy = (box[1] + box[3]) / 2;

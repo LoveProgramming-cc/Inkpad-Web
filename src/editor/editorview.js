@@ -606,10 +606,10 @@ export class Editor {
 
   // -- the document -----------------------------------------------------------------------------------------------------------
 
-  /** @param {string} kind @param {...any} _ */
-  onDocEvent(kind, ..._) {
+  /** @param {string} kind @param {...any} args */
+  onDocEvent(kind, ...args) {
     // Every kind of change counts: erasing, for one, only announces a new state.
-    this.minimap.contentChanged();
+    this.minimap.contentChanged(kind, ...args);
     if (kind === 'state') {
       this.updateTitle();
       this.undoBtn.disabled = !this.doc.undoStack.length;

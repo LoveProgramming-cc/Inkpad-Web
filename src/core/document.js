@@ -4,7 +4,7 @@
 // Saving to storage (`save`, `absorb`, `stale`) is added with the storage layer.
 import { union } from './geom.js';
 import { KINDS, SaveCtx, itemId, newId } from './items.js';
-import { Page } from './page.js';
+import { LARGE_BOARD, Page } from './page.js';
 import { PdfDoc } from './pdfdoc.js';
 import { ZipReader, ZipWriter } from './zip.js';
 import { md5Hex } from './hash.js';
@@ -82,6 +82,7 @@ export class Document {
     this.listeners = new Set();
     /** @type {Blob|null} */
     this._cover = null;
+    this._coverGen = 0;   // counts the times _cover was dropped
     this.id = hexId();   // stable across renames and moves; what sync tracks
     /** @type {Set<string>} */
     this.gonePages = new Set();                           // ids of pages removed from the document
@@ -110,7 +111,7 @@ export class Document {
   /** @param {string} kind @param {...any} args */
   emit(kind, ...args) {
     if (kind === 'pages' || ((kind === 'added' || kind === 'dirty') && this.pages.length && args[0] === this.pages[0])) {
-      this._cover = null;
+      this._dropCover();
     }
     for (const fn of [...this.listeners]) fn(kind, ...args);
   }
@@ -279,8 +280,13 @@ export class Document {
 
   setCover(spec) {
     this.coverSpec = spec;
-    this._cover = null;
+    this._dropCover();
     this.touch();
+  }
+
+  _dropCover() {
+    this._cover = null;
+    this._coverGen += 1;
   }
 
   displayName() {
@@ -293,9 +299,11 @@ export class Document {
   /** The cover as PNG: the designed one, or the first page shrunk. @returns {Promise<Blob>} */
   async cover() {
     if (!this._cover) {
+      const gen = this._coverGen;
       const png = coverRenderer ? await coverRenderer(this) : new Blob([BLANK_PNG], { type: 'image/png' });
       // A change made while the picture was being drawn has dropped the cache already; do not put a stale one back.
-      this._cover ??= png;
+      if (this._coverGen === gen) this._cover = png;
+      return png;
     }
     return this._cover;
   }
@@ -357,14 +365,17 @@ export class Document {
       pages.push(d);
       const hasImage = page.items.some(it => it.kind === 'i');
       if (page._blob === null || page._blob[0] !== page.rev || hasImage) {
+        // Each item as it was written last time, unless it has changed since (a stroke keeps
+        // its text; see Stroke.savedJson).
         const items = [];
         for (const it of page.items) {
+          if (it.kind === 's') { items.push(it.savedJson(ctx)); continue; }
           const data = it.toData(ctx);
           data.id = itemId(it);
-          items.push(data);
+          items.push(JSON.stringify(data));
         }
         // Tombstones are only needed until every device has seen the removal; cap them.
-        page._blob = [page.rev, JSON.stringify({ items, gone: lastSorted(page.gone) })];
+        page._blob = [page.rev, `{"items":[${items.join(',')}],"gone":${JSON.stringify(lastSorted(page.gone))}}`];
       }
       blobs[page.id] = page._blob[1];
     }
@@ -514,11 +525,14 @@ export class Document {
       // devices opening the same old file agree on them.
       page.id = d.id || digest(`${doc.id}/${n}`);
       const content = contents.get(page.id) ?? { items: d.items ?? [] };
+      // A big board's strokes keep what the file says of them, so that saving does not pack them all again.
+      const big = page.board && !page.pdf && content.items.length >= LARGE_BOARD;
       for (const data of content.items) {
         const item = KINDS[data.k].fromData(data, ctx);
         // Items of such files get a fresh id (A's way; B's content-derived ones cannot be
         // reproduced exactly without Python's float formatting - PORTING.md R11).
         item.id = data.id || newId();
+        if (big && item.kind === 's') item.keepSaved(data);
         page.items.push(item);
       }
       page.gone = new Set(content.gone ?? []);

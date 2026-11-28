@@ -5,7 +5,8 @@ import { drawItem, drawPaper } from './draw.js';
 import { css, isDark } from './color.js';
 import * as ptext from './ptext.js';
 import { TAU } from './items.js';
-import { pageBox } from './page.js';
+import { boardBox, isLargeBoard, pageBox } from './page.js';
+import { union } from './geom.js';
 import { setCoverRenderer } from './document.js';
 import { createCanvas, context2d, toPng } from '../platform/canvas.js';
 
@@ -175,11 +176,44 @@ export function renderCover(spec, title, w = 225, h = 300) {
   return canvas;
 }
 
+/**
+ * A big whiteboard's cover, drawn a few milliseconds at a time: drawing all of its strokes at
+ * once held up the pen at every autosave. It shows the board as it was when this was called.
+ * @param {import('./page.js').Page} page @returns {Promise<HTMLCanvasElement|OffscreenCanvas>}
+ */
+export async function boardCover(page, w = 300, h = 400) {
+  const items = page.items.slice();
+  /** @type {number[]|null} */
+  let content = null;
+  for (const it of items) content = union(/** @type {any} */ (content), it.bbox);
+  const box = boardBox(page, content);
+  const [x0, y0, x1, y1] = box;
+  const s = Math.min(w / (x1 - x0), h / (y1 - y0));
+  const canvas = createCanvas(w, h);
+  const ctx = context2d(canvas);
+  ctx.fillStyle = css(page.color);
+  ctx.fillRect(0, 0, w, h);
+  ctx.setTransform(s, 0, 0, s, (w - (x1 - x0) * s) / 2, (h - (y1 - y0) * s) / 2);
+  /** @type {import('./draw.js').Env} */
+  const env = { ox: x0, oy: y0, perPixel: 1 / s, printing: false, onDark: inkOn(page) };
+  drawPaper(ctx, env, page, box);
+  let since = performance.now();
+  for (let i = 0; i < items.length; i++) {
+    drawItem(ctx, env, items[i]);
+    if ((i & 31) === 31 && performance.now() - since > 6) {
+      await new Promise(resolve => setTimeout(resolve, 0));
+      since = performance.now();
+    }
+  }
+  return canvas;
+}
+
 /** Documents get their cover pictures from here. */
 export function installCoverRenderer() {
   setCoverRenderer(async doc => {
     if (doc.coverSpec) return toPng(renderCover(doc.coverSpec, doc.displayName()));
     const page = doc.pages[0];
+    if (isLargeBoard(page)) return toPng(await boardCover(page));
     const [x0, y0, x1, y1] = pageBox(page);
     const scale = 300 / Math.max(x1 - x0, y1 - y0);
     // A page with a PDF behind it has that rendered first (asynchronously), then drawn under the ink.
