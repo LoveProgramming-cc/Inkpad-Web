@@ -3,6 +3,7 @@
 
 export const DEFAULTS = {
   pen_type: 'fountain',
+  paint: {},   // what the painting screen remembers (src/paint/model.js)
   // Per pen: three width presets (points), the active preset, pressure
   // sensitivity and stabilisation in percent.
   pens: {

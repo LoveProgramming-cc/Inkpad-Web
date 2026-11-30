@@ -30,6 +30,7 @@ import { basename, dirname, join, splitext } from '../core/path.js';
 import { withFileLock } from '../core/storage.js';
 import { notebookIdOf, setIdOf } from '../core/notebook.js';
 import { newId } from '../core/items.js';
+import { PaintDocument, isPainting, paintMerge } from '../paint/document.js';
 import { BLOBS, FORMAT, config, fatten, fetcher, slim, stripped } from './blobs.js';
 import { DriveError } from './errors.js';
 import { hexId } from '../core/uuid.js';
@@ -581,17 +582,20 @@ async function run(vfs, drive, opts, thorough) {
         if (!replace) {
           try {
             const hereFile = /** @type {NonNullable<Awaited<ReturnType<typeof vfs.readFile>>>} */ (await vfs.readFile(path));
-            const hereDoc = await Document.load(hereFile.blob, { path, sign: hereFile.sign, vfs });
-            const theirDoc = await Document.load(theirs, { vfs });
+            // A painting is merged layer by layer; a notebook, item by item.
+            const painting = await isPainting(hereFile.blob);
+            const load = painting ? PaintDocument.load : Document.load, fold = painting ? (/** @type {any} */ a, /** @type {any} */ b) => [paintMerge(a, b)] : merge;
+            const hereDoc = await load(hereFile.blob, { path, sign: hereFile.sign, vfs });
+            const theirDoc = await load(theirs, { vfs });
             if (untouched) {
               // The cloud's version ought to be a later one of what this device sent. If another
               // device wrote over that without having seen it, it is not; then what was written
               // here is put back into it.
-              if (merge(theirDoc, hereDoc).every(n => n === 0)) replace = true;
+              if (fold(theirDoc, hereDoc).every(n => n === 0)) replace = true;
               else await theirDoc._save(path);
             } else {
               // Edited on both sides: merge the two, item by item.
-              merge(hereDoc, theirDoc);
+              fold(hereDoc, theirDoc);
               await hereDoc._save(path);
             }
             if (!replace) summary.merged++;

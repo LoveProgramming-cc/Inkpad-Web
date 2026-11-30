@@ -4,7 +4,7 @@
 // by tools/build_sw.mjs (tests/pwa.test.js fails when it is out of date).
 
 /* precache:begin */
-const VERSION = 'e6817f19592e';
+const VERSION = '9a24c96e312d';
 const FILES = [
  "./",
  "css/base.css",
@@ -12,6 +12,7 @@ const FILES = [
  "css/dialogs.css",
  "css/editor.css",
  "css/library.css",
+ "css/paint.css",
  "css/tokens.css",
  "icons/icon-180.png",
  "icons/icon-192.png",
@@ -66,6 +67,27 @@ const FILES = [
  "src/library/libraryview.js",
  "src/library/store.js",
  "src/main.js",
+ "src/paint/brush.js",
+ "src/paint/dialogs.js",
+ "src/paint/document.js",
+ "src/paint/export.js",
+ "src/paint/fill.js",
+ "src/paint/filters.js",
+ "src/paint/guides.js",
+ "src/paint/model.js",
+ "src/paint/mp4.js",
+ "src/paint/painter.js",
+ "src/paint/panels.js",
+ "src/paint/picons.js",
+ "src/paint/png.js",
+ "src/paint/psd.js",
+ "src/paint/raster.js",
+ "src/paint/screen.js",
+ "src/paint/selection.js",
+ "src/paint/session.js",
+ "src/paint/symmetry.js",
+ "src/paint/transform.js",
+ "src/paint/view.js",
  "src/platform/canvas.js",
  "src/platform/files.js",
  "src/platform/image.js",

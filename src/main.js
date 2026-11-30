@@ -143,6 +143,12 @@ async function openNotebook(path) {
   if (app.editor || app.opening) return;
   app.opening = true;
   try {
+    const file = await app.vfs.readFile(path), { isPainting } = await import('./paint/document.js');
+    if (file && await isPainting(file.blob)) {
+      const { openPainting } = await import('./paint/screen.js');
+      await openPainting(app, path, file);
+      return;
+    }
     const { openEditor } = await import('./editor/editorview.js');
     await openEditor(app, path);
   } catch (e) {

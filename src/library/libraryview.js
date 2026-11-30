@@ -339,6 +339,7 @@ export class LibraryView {
     menuPopover(anchor, [
       { label: tr('笔记本'), icon: 'cover', fn: () => this._newNotebook() },
       { label: tr('白板'), icon: 'board', fn: () => this._newBoard() },
+      { label: tr('绘画版'), icon: 'brush', fn: () => this._newPainting() },
       { label: tr('导入 PDF 或 Goodnotes…'), icon: 'share', fn: () => this.hooks.onImport(this.folder) },
       { label: tr('导入整个文件夹…'), icon: 'documents', fn: () => this.importFolder() },
       { label: tr('导入存档（.zip）…'), icon: 'restore', fn: () => this.importArchive() },
@@ -385,6 +386,19 @@ export class LibraryView {
     const r = await paperDialog({ template: { w: 1, h: 1, paper: 'dots', color: [1, 1, 1] }, heading: tr('新建白板'), applyLabel: tr('创建白板'), title: '', board: true })
       .catch(e => { this.hooks.onError(tr('无法创建'), e); return null; });
     if (r) await this._create(r.template, r.title, tr('未命名白板'));
+  }
+
+  async _newPainting() {
+    try {
+      const [{ newPaintDialog }, { PaintDocument }] = await Promise.all([import('../paint/dialogs.js'), import('../paint/document.js')]);
+      const r = await newPaintDialog();
+      if (!r) return;
+      const doc = PaintDocument.create(r.w, r.h, r);
+      doc.store = this.store.vfs;
+      const path = await this.store.unique(this.folder, r.title.replaceAll('/', '-') || tr('未命名绘画'), EXT);
+      await doc.save(path);
+      this.hooks.onOpen(path);
+    } catch (e) { this.hooks.onError(tr('无法创建'), e); }
   }
 
   async _newFolder() {
