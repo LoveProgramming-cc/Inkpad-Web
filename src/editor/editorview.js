@@ -784,8 +784,13 @@ export class Editor {
     fill();
   }
 
-  about() {
-    inform('Inkpad', tr('手写笔记、白板与 PDF 批注。') + '\nGPL-3.0');
+  async about() {
+    let title = 'Inkpad';
+    try {
+      const response = await fetch(new URL('../../package.json', import.meta.url));
+      if (response.ok) title += ' ' + (await response.json()).version;
+    } catch { /* The description is still available on a first visit without a connection. */ }
+    inform(title, tr('手写笔记、白板与 PDF 批注。') + '\nGPL-3.0');
   }
 
   /** @param {Element} anchor */

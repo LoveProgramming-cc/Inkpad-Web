@@ -4,7 +4,7 @@
 // by tools/build_sw.mjs (tests/pwa.test.js fails when it is out of date).
 
 /* precache:begin */
-const VERSION = 'ad7803ba60e9';
+const VERSION = '301e0462f591';
 const FILES = [
  "./",
  "css/base.css",
@@ -20,6 +20,7 @@ const FILES = [
  "index.html",
  "manifest.webmanifest",
  "oauth.html",
+ "package.json",
  "src/core/clock.js",
  "src/core/color.js",
  "src/core/document.js",

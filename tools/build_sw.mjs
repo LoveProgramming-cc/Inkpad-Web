@@ -6,7 +6,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)));
-const TOP = ['index.html', 'oauth.html', 'manifest.webmanifest'];
+const TOP = ['index.html', 'oauth.html', 'manifest.webmanifest', 'package.json'];
 const DIRS = ['css', 'src', 'icons'];
 // Fetched as pdf.js meets them, and kept then (hundreds of small files); licences are not code.
 const SKIP = [/^src\/vendor\/pdfjs\/(cmaps|standard_fonts)\//, /(^|\/)(LICENSE(\.md)?|VERSIONS\.txt|\.DS_Store)$/];
