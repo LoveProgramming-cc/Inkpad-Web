@@ -14,8 +14,6 @@ import { pageBox } from './page.js';
 import { vfs, withFileLock } from './storage.js';
 import { hexId } from './uuid.js';
 
-export const GONE_LIMIT = 20000;
-
 export { Changed } from './errors.js';
 
 /** @param {string} text */
@@ -28,13 +26,6 @@ const SETTINGS = ['w', 'h', 'paper', 'color', 'board', 'pdf', 'pdfPage', 'rot', 
 function pageSign(page) {
   return JSON.stringify([page.w, page.h, page.paper, page.color, !!page.board,
     page.pdf ? page.pdf.key : null, page.pdfPage, page.rot, !!page.bookmark, page.outline || null]);
-}
-
-/** @param {Set<string>} s */
-function lastSorted(s) {
-  // Python's sorted(set)[-LIMIT:]: sorted by string value, the end of the list.
-  const a = [...s].sort((x, y) => (x < y ? -1 : x > y ? 1 : 0));
-  return a.length > GONE_LIMIT ? a.slice(-GONE_LIMIT) : a;
 }
 
 /** Renders a designed cover to PNG; installed by the rendering code (M3). Documents without
@@ -374,12 +365,12 @@ export class Document {
           data.id = itemId(it);
           items.push(JSON.stringify(data));
         }
-        // Tombstones are only needed until every device has seen the removal; cap them.
-        page._blob = [page.rev, `{"items":[${items.join(',')}],"gone":${JSON.stringify(lastSorted(page.gone))}}`];
+        // An offline device can still have any removed item, so save every deletion ID.
+        page._blob = [page.rev, `{"items":[${items.join(',')}],"gone":${JSON.stringify([...page.gone].sort())}}`];
       }
       blobs[page.id] = page._blob[1];
     }
-    const rev = this.rev, id = this.id, gone = lastSorted(this.gonePages);
+    const rev = this.rev, id = this.id, gone = [...this.gonePages].sort();
     const orderMt = this.orderMt, coverSpec = this.coverSpec;
     // The same PDF is written once. The key only picks out which ones to look at: two are the
     // same when their content is.

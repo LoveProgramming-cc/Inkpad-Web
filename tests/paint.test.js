@@ -20,6 +20,24 @@ function stroke(w, h, tiles, id, pts, { color = RED, sel = null, sym = null, loc
   return s.commit();
 }
 
+test('deleted layer survives large history', async () => {
+  const painting = PaintDocument.create(32, 32);
+  const kept = painting.layers[0], removed = new Layer({ name: 'Removed', z: 2, id: '01' });
+  const history = Array.from({ length: 20_000 }, (_, i) => 'f' + i);
+  const reopen = async doc => PaintDocument.load(await PaintDocument.encode(await doc.snapshot()));
+  painting.setLayers([kept, removed]);
+  painting.gone = new Set(history);
+  const peer = await reopen(painting);
+  painting.setLayers([kept]);
+  const reopened = await reopen(painting);
+  paintMerge(reopened, peer);
+  paintMerge(peer, reopened);
+  for (const copy of [reopened, peer]) {
+    assert.deepEqual(copy.layers.map(l => l.id), [kept.id]);
+    assert.deepEqual(copy.gone, new Set([...history, removed.id]));
+  }
+});
+
 test('png: what is written is read back', async () => {
   const px = new Uint32Array(64 * 40).map((_, i) => (i % 3 ? (0xff000000 + i * 7919 % 0xffffff) >>> 0 : 0));
   const d = decodePng(await encodePng(px, 64, 40));

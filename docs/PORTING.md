@@ -550,7 +550,7 @@ zip 读取规则（风险 R10）：
  "pages":[{"id":"16位十六进制","w":595.0,"h":842.0,"paper":"blank","color":[1.0,1.0,1.0],
            "board":true, "pdf":0,"pdf_page":0,"rot":0, "bookmark":true, "outline":"标题", "mt":1760000000.5}],
  "id":"32位十六进制",
- "gone":["已删除页面的 id，排序后取最后 20000 个"],
+ "gone":["已删除页面的 id，排序后全部保留"],
  "order_mt":1760000000.5,
  "cover":["simple",[0.69,0.61,0.50]]}
 ```
@@ -561,7 +561,7 @@ zip 读取规则（风险 R10）：
 - 白板页：`w = h = 1e8`，`board: true`。
 - `format` 不是 `inkpad` 时报错“不是 Inkpad 文档”。
 
-`pages/<id>.json`：`{"items":[…],"gone":["已删除元素的 id，排序后取最后 20000 个"]}`
+`pages/<id>.json`：`{"items":[…],"gone":["已删除元素的 id，排序后全部保留"]}`
 
 元素（每个都带 `"id"`，16 位十六进制）：
 
@@ -1236,7 +1236,7 @@ GTK CSS 到网页 CSS 的换写：`alpha(X, a)` → `color-mix(in srgb, X calc(a
 - Python 的 `id(obj)` 用于按对象身份比较（撤销、选区、隐藏集合）。JS 里直接用对象引用和 `Set`/`Map`，不要引入额外的 id。
 - Python 的元组颜色 `(r, g, b)` 在 JS 里是数组；比较颜色要逐分量比，不能用 `===`。
 - Python 的 `round()` 是“四舍六入五成双”，JS 的 `Math.round` 是“五入”。只影响 `.5` 的边界，文件能互读，不必模拟。
-- Python 的 `sorted(set)[-20000:]` 是按字符串排序后取末尾。照做。
+- 保存时按字符串排序并保留所有已知的删除 ID。截断会让旧副本中的内容在合并时重新出现。
 - `Document._swap`（`B:model.py:1065`）插入时下标要 `min(index, 长度)`，且先按下标排序。
 - `replace_items` 要按原元素在页内的顺序排好再生成操作（`B:model.py:1105`）。
 - `push_diff` 用于擦除：操作期间直接改 `page.items`，结束时与操作前的列表比对生成一步撤销。

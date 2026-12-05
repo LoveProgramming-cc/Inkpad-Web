@@ -45,6 +45,49 @@ async function saveSample(dev, path) {
   await doc.save(path);
 }
 
+test('large deletion history survives two sync rounds', async () => {
+  const history = Array.from({ length: 20_000 }, (_, i) => 'f' + i);
+  const a = await device(), b = await device(), cloud = new Cloud();
+  const note = 'Review.inkpad';
+  const doc = new Document();
+  doc.store = a.vfs;
+  const page = doc.pages[0], removed = new Page();
+  const points = [[1, 1, 0.5], [5, 5, 0.5]];
+  const kept = new Stroke('ball', black, 1, points), blue = new Stroke('ball', [0, 0, 1], 1, points);
+  blue.id = '01';
+  removed.id = '02';
+  doc.addItems(page, [kept, blue]);
+  doc.do({ kind: 'pages', removed: [], added: [[1, removed]] });
+  page.gone = new Set(history);
+  doc.gonePages = new Set(history);
+  await doc.save(note);
+  await syncOf(a, cloud);
+  await syncOf(b, cloud);
+
+  doc.removeItems(page, [blue]);
+  doc.do({ kind: 'pages', removed: [[1, removed]], added: [] });
+  await doc.save();
+  // A bookmark on the stale copy forces an item-by-item merge.
+  const peer = await load(b, note);
+  peer.pages[0].bookmark = true;
+  peer.touch();
+  await peer.save();
+
+  for (let round = 0; round < 2; round++) {
+    await syncOf(a, cloud);
+    const result = await syncOf(b, cloud);
+    if (round === 0) assert.equal(result.merged, 1);
+  }
+  for (const dev of [a, b]) {
+    const back = await load(dev, note);
+    assert.deepEqual(back.pages.map(p => p.id), [page.id]);
+    assert.deepEqual(back.pages[0].items.map(it => it.id), [kept.id]);
+    assert.ok(back.pages[0].bookmark);
+    assert.deepEqual(back.pages[0].gone, new Set([...history, blue.id]));
+    assert.deepEqual(back.gonePages, new Set([...history, removed.id]));
+  }
+});
+
 test('two devices (A:testTwoDevices)', async () => {
   const cloud = new Cloud();
   const a = await device(), b = await device();

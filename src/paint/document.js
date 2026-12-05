@@ -169,7 +169,7 @@ export class PaintDocument {
     const meta = { format: PAINT_FORMAT, version: PAINT_VERSION, id, w, h, bg: [...this.bg], paper: this.paper, transparent: this.transparent,
       layers: layers.map(l => ({ id: l.id, lid: l.lid, name: l.name, z: l.z, opacity: l.opacity, blend: l.blend, visible: l.visible, locked: l.locked, alpha_lock: l.alphaLock, clip: l.clip,
         tiles: [...l.tiles].sort((a, b) => a[0] - b[0]).map(([k, t]) => [tileX(k), tileY(k), ref(t)]) })),
-      refs: this.refs.map(r => ({ id: r.id, img: ref(r.data) })), gone: [...this.gone].sort().slice(-20000) };
+      refs: this.refs.map(r => ({ id: r.id, img: ref(r.data) })), gone: [...this.gone].sort() };
     if (this.mt) meta.mt = this.mt;
     /** @type {Blob[]} */ const images = [];
     for (const p of parts) images.push(p instanceof Tile ? new Blob([await p.png()]) : p);
